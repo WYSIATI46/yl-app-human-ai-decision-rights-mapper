@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowRight, CheckCircle, AlertTriangle, Play, Shield, Activity, Share2, CornerDownRight } from 'lucide-react';
-import { GoogleGenAI, Type } from '@google/genai';
+import { callAI } from './aiClient';
 
 // --- Types ---
 type Zone = 'Human Decides' | 'AI Recommends' | 'AI Acts with Review' | 'AI Acts Autonomously' | 'Escalate to Governance';
@@ -37,9 +37,9 @@ function getRecommendedZone(judgment: JudgmentLevel, consequence: ConsequenceLev
     return { zone: 'AI Recommends', rationale: 'High judgment needs human choice, but AI can safely surface options given manageable consequences.' };
   } else {
     if (consequence === 'High') {
-       return { zone: 'AI Acts with Review', rationale: 'Routine decision but high consequence means AI can propose/execute, but a human must review before it takes final effect.' };
+       return { zone: 'AI Acts with Review', rationale: 'A human must review before any high-consequence action takes effect; the AI may propose options.' };
     }
-    return { zone: 'AI Acts Autonomously', rationale: 'Highly specified rules with low-to-medium consequences are perfect for autonomous AI execution.' };
+    return { zone: 'AI Acts Autonomously', rationale: 'Potential candidate for limited automated execution only after validation, monitoring and organizational approval.' };
   }
 }
 
@@ -83,52 +83,16 @@ export default function App() {
 
   // --- Actions ---
   const handleExtractNodes = async () => {
-    if (!processDesc.trim()) return;
+    if (!processDesc.trim() || isExtracting) return;
     setIsExtracting(true);
     
     try {
-      const apiKey = (import.meta as any).env?.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        throw new Error("No API key found. Using mock data.");
-      }
-      
-      const ai = new GoogleGenAI({ apiKey });
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.1-pro-preview',
-        contents: `You are a decision architecture tool. A user has provided this business process: "${processDesc}".
-Extract 4 to 8 discrete decision points within this process.
-Each decision node must be a specific action or judgment.
-Output only JSON.`,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                id: { type: Type.STRING },
-                statement: { type: Type.STRING }
-              },
-              required: ["id", "statement"]
-            }
-          }
-        }
-      });
-      
-      const generatedNodes: DecisionNode[] = JSON.parse(response.text || '[]');
-      if (generatedNodes.length > 0) {
-        setNodes(generatedNodes);
-      } else {
-        setNodes(MOCK_NODES);
-      }
-    } catch (err) {
-      console.error(err);
-      setNodes(MOCK_NODES); // Fallback to mock data if API fails or no key
-    } finally {
-      setIsExtracting(false);
-      setCurrentNodeIndex(0);
-      setStep('DECOMPOSITION');
-    }
+      const result=await callAI<{nodes:string[]}>('rights.decompose',{process:processDesc});
+      setNodes(result.nodes.map((statement,i)=>({id:String(i+1),statement})));
+      setCurrentNodeIndex(0);setStep('DECOMPOSITION');
+    } catch(err) {alert(err instanceof Error?err.message:'AI unavailable; your process description is retained.');}
+    finally{setIsExtracting(false);}
+
   };
 
   const current = nodes[currentNodeIndex];
@@ -525,3 +489,4 @@ Output only JSON.`,
     </div>
   );
 }
+
