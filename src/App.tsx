@@ -141,7 +141,7 @@ export default function App() {
       
       <div className="card space-y-6">
         <div>
-          <span className="label">The Process</span>
+          <span className="label">The Process</span><p className="text-sm mb-2">AI decomposes the process you enter. Avoid confidential or identifying details.</p>
           <textarea 
             value={processDesc}
             onChange={e => setProcessDesc(e.target.value)}
